@@ -1,72 +1,62 @@
-# Lease Holder Verification
+# Observability Agent
 
-Flutter app for landlords and tenants to manage lease holder verification across Android, iOS, and web, backed by Firebase-style services.
+An incident triage agent for customer-facing outages and performance problems.
 
-## What is included
+This project analyzes signals around:
 
-- Flutter app source under `lib/`
-- Firebase security rules in `firestore.rules` and `storage.rules`
-- Cloud Functions stubs in `functions/`
-- Widget and domain tests in `test/`
-- PostgreSQL schema based on the latest product discussion in `db/schema.sql`
-- Product notes and flow summary in `docs/product-spec.md`
-- TypeScript + Express PostgreSQL backend scaffold in `backend/`
+- app slowness
+- HTTP `503` errors
+- job delays
+- RDS and database issues
 
-## Local bootstrap
+It returns a likely cause classification:
 
-1. Install Flutter and Dart.
-2. Run `flutter create .` to generate the native platform folders for Android, iOS, web, macOS, Linux, and Windows.
-3. Run `flutter pub get`.
-4. Configure Firebase for each target and replace placeholder values in `lib/firebase_options.dart`.
-5. In `functions/`, install dependencies and deploy functions/rules with Firebase tooling.
-6. Run `flutter test`, then launch with `flutter run -d chrome` or a mobile simulator/device.
+- `app`
+- `db`
+- `infra`
+- `external_dependency`
 
-## Backend API
+along with confidence, evidence, contributing factors, and recommended next checks.
 
-A PostgreSQL-backed API scaffold now lives in `backend/`.
+## What It Does
 
-Suggested setup:
+The backend exposes a rule-based incident analysis endpoint:
+
+- `POST /api/incidents/analyze`
+
+You send telemetry signals from your systems, and the agent ranks the most likely source of the issue using application, database, infrastructure, job, and external dependency health indicators.
+
+## Stack
+
+- TypeScript
+- Node.js
+- Express
+- Zod
+- PostgreSQL-ready backend scaffold
+
+The repository also still contains an older Flutter/Firebase scaffold from earlier work, but the incident triage agent currently lives in `backend/`.
+
+## Quick Start
 
 1. Install Node.js 20+ and npm.
 2. Copy `backend/.env.example` to `backend/.env`.
-3. Set `DATABASE_URL` to your PostgreSQL database.
-4. Run:
+3. Set `DATABASE_URL` in `backend/.env`.
+4. Start the backend:
 
 ```bash
 cd backend
 npm install
-npm run bootstrap:schema
 npm run dev
 ```
 
-Available routes include:
+The API will start on `http://localhost:4000` by default.
+
+## Main Endpoints
 
 - `GET /health`
-- `POST /api/users`
-- `GET /api/users`
-- `POST /api/admins`
-- `POST /api/properties`
-- `PATCH /api/properties/:id/status`
-- `POST /api/leases`
-- `PATCH /api/leases/:id/status`
-- `POST /api/verifications`
-- `PATCH /api/verifications/:id/status`
-- `POST /api/documents`
-- `PATCH /api/documents/:id/status`
 - `POST /api/incidents/analyze`
 
-### Incident triage agent
-
-The backend now includes a rule-based triage endpoint for incidents like app slowness, `503`s, job delays, and RDS issues.
-
-Send telemetry signals to:
-
-```bash
-POST /api/incidents/analyze
-Content-Type: application/json
-```
-
-Example payload:
+## Example Request
 
 ```json
 {
@@ -100,34 +90,75 @@ Example payload:
 }
 ```
 
-Example response fields:
+## Example Response Shape
 
-- `likelyCause`: `app`, `db`, `infra`, or `external_dependency`
-- `confidence`: normalized confidence score
-- `scores`: category scores used for ranking
-- `evidence`: strongest supporting signals
-- `contributingFactors`: secondary signals that may also matter
-- `recommendedChecks`: high-signal next debugging steps
-
-## Database
-
-The latest relational schema discussed for the product lives in `db/schema.sql`.
-
-To apply it to PostgreSQL:
-
-```sql
-\i db/schema.sql
+```json
+{
+  "service": "payments-api",
+  "symptom": "http_503",
+  "likelyCause": "app",
+  "confidence": 0.71,
+  "scores": {
+    "app": 64,
+    "db": 0,
+    "infra": 0,
+    "external_dependency": 0
+  },
+  "summary": "Application signals are the strongest match.",
+  "evidence": [
+    "App p95 latency is elevated at 1800 ms.",
+    "App 5xx rate is elevated at 7.2%."
+  ],
+  "contributingFactors": [],
+  "recommendedChecks": [
+    "Compare error and latency changes to the latest deployment and feature flags.",
+    "Inspect recent application errors, timeouts, and thread or worker pool saturation."
+  ]
+}
 ```
 
-Or in DBeaver, open the file and execute the script against your target database.
+## Input Signals Supported
 
-## Current State
+- App latency, error rate, 5xx rate, CPU, memory, saturation, recent deploys, pod restarts
+- DB connection pressure, CPU, lock wait, deadlocks, replica lag, query latency, availability, storage
+- Infra node CPU, memory, load balancer 5xx rate, network error rate, autoscaling churn, disk usage
+- External dependency health, timeouts, latency, error rate
+- Job queue depth, oldest job age, throughput, retry rate, worker health
 
-The Flutter app currently runs with local demo state and Firebase-oriented scaffolding. The backend scaffold is now present, but the Flutter app is not yet wired to those REST endpoints.
+## Development
 
-## Product scope
+Useful backend commands:
 
-- Landlord and tenant role-based experiences
-- Manual document review workflow
-- Audit events for sensitive actions
-- Firebase-backed auth, storage, data, and callable function integration points
+```bash
+cd backend
+npm run check
+npm run build
+npm run dev
+```
+
+## Deployment
+
+The simplest deployment path for the current codebase is to deploy the `backend/` folder as a Node web service.
+
+Recommended service settings:
+
+- Root directory: `backend`
+- Build command: `npm install && npm run build`
+- Start command: `npm start`
+- Required env vars: `PORT`, `DATABASE_URL`, `CORS_ORIGIN`
+
+Recommended first host:
+
+- Render for a simple GitHub-connected web service deployment
+
+## Repo Notes
+
+- The incident analysis engine is in [backend/src/lib/incident-analysis.ts](/Users/ashokmanavarthi/Documents/New%20project/backend/src/lib/incident-analysis.ts).
+- The API route is in [backend/src/routes/incidents.ts](/Users/ashokmanavarthi/Documents/New%20project/backend/src/routes/incidents.ts).
+- Local secrets stay out of git through [/.gitignore](/Users/ashokmanavarthi/Documents/New%20project/.gitignore).
+
+## Next Steps
+
+- Connect the endpoint to real telemetry sources such as logs, traces, queue metrics, and RDS metrics
+- Add incident history and feedback loops to improve classification quality
+- Add an LLM layer on top for natural-language summaries if needed
